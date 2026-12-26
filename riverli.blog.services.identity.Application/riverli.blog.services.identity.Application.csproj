@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <!-- ⚠️ 原为 ProjectReference(绝对路径 ..\..\..\..\RiderProjects\riverli.blog.infrastructure.shared)，为兼容 Docker 构建改为 NuGet 包引用 -->
@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="MediatR" Version="14.1.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.2" />
     <PackageReference Include="Microsoft.OpenApi.Readers" Version="1.6.23" />
     <PackageReference Include="RiverLi.DDD.Core" Version="1.0.9" />
   </ItemGroup>

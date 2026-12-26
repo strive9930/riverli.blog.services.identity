@@ -1,7 +1,6 @@
 // Api/Controllers/MenusController.cs
 using System.ComponentModel;
 using MediatR;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RiverLi.Blog.Infrastructure.Shared.Controllers;
 using riverli.blog.services.identity.Application.DTOs;
@@ -23,7 +22,6 @@ public class MenusController : BaseApiController
 
     [HttpGet("tree")]
     [Description("获取菜单树")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetTree()
     {
         try

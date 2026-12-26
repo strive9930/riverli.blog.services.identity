@@ -41,13 +41,14 @@ public class AuthController : BaseApiController
         {
             return Fail(ex.Message);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return Fail($"登录失败: {ex.Message}");
+            // 不向客户端外泄内部异常细节（堆栈/连接信息等），细节查服务日志
+            return Fail("登录失败，请稍后重试");
         }
     }
 
-    // 测试需要鉴权的接口
+    // 测试需要鉴权的接口（建议后续删除，本次保留且已受保护）
     [HttpGet("test-auth")]
     [Description("测试认证接口")]
     [Authorize] // 只有携带有效 Token 才能访问
@@ -56,15 +57,17 @@ public class AuthController : BaseApiController
         // 获取当前登录用户的 ID 和名称
         var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         var userName = User.Identity?.Name;
-        
+
         return Ok(new { message = $"验证成功！你好, {userName} (ID: {userId})" });
     }
+
     /// <summary>
     /// 获取当前登录用户的专属动态菜单树
+    /// 已登录引导白名单见 ApiPermissionChecker（普通用户登录后可访问自己的菜单）。
     /// </summary>
     [HttpGet("my-menus")]
     [Description("获取当前用户菜单树")]
-    [AllowAnonymous]
+    [Authorize]
     public async Task<IActionResult> GetMyMenus()
     {
         try
@@ -85,10 +88,11 @@ public class AuthController : BaseApiController
     /// <summary>
     /// 获取当前登录用户的后端 API 接口权限标识列表
     /// 返回格式: ["GET:/api/users", "POST:/api/users", ...]
+    /// 已登录引导白名单见 ApiPermissionChecker。
     /// </summary>
     [HttpGet("my-permissions")]
     [Description("获取当前用户API权限")]
-    [AllowAnonymous]
+    [Authorize]
     public async Task<IActionResult> GetMyPermissions()
     {
         try

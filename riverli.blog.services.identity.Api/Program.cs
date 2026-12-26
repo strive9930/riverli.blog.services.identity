@@ -27,7 +27,7 @@ builder.Configuration.AddConsulConfiguration(builder.Configuration.GetSection("C
 // 1. 【共享基建注入】(通过 Shared 库一键接管)
 // ==========================================
 
-// 注册控制器和全局无感拦截器
+// 注册控制器和全局无感拦截器（共享过滤器只注册一次，勿重复 AddControllers）
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add<GlobalApiAuthorizeFilter>();
@@ -36,17 +36,26 @@ builder.Services.AddControllers(options =>
 // 🌟 核心：Identity 自己也挂载自上报引擎
 builder.Services.AddApiSelfReporting();
 
+// sync 拉取 OpenAPI 的命名客户端：禁用重定向（防 SSRF 跳转绕过白名单）+ 超时
+builder.Services.AddHttpClient("ApiSync", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    AllowAutoRedirect = false
+});
+
 // 1.1 注册日志服务 (区分微服务名称)
 builder.Services.AddLoggingSupport(builder.Configuration, "IdentityService");
 
 // 1.2 一键注册核心基建 (包含 异常处理、CORS、OpenAPI、JSON、ICurrentUser 等)
-builder.Services.AddInfrastructureSharedServices(options => 
+builder.Services.AddInfrastructureSharedServices(options =>
 {
     options.EnableGlobalExceptionHandler = true;
     options.EnableCors = true;
     // 将原本在 AddCors 里的域名配置移到这里
     options.AllowedOrigins = new[] { "http://localhost:5000", "http://localhost:3000", "http://localhost:5173" };
-    
+
     options.EnableOpenApiDocumentation = true;
     options.ScalarTitle = "RiverLi Blog Identity API";
     options.ScalarVersion = "v1";
@@ -62,7 +71,7 @@ builder.Services.AddHealthCheckSupport(builder.Configuration);
 // ==========================================
 
 // 2.1 数据库配置
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") 
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("未获取到连接字符串");
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
@@ -71,8 +80,9 @@ Console.WriteLine($"isOder: {isOder}");
 // 2.2 注册 ASP.NET Core Identity
 builder.Services.AddIdentity<AppUser, AppRole>(options =>
     {
-        options.Password.RequireDigit = false;
-        options.Password.RequiredLength = 6;
+        // 密码策略（2026-12-27 收紧，仅影响新建/改密，存量密码不受影响）
+        options.Password.RequireDigit = true;
+        options.Password.RequiredLength = 8;
         options.Password.RequireNonAlphanumeric = false;
         options.Password.RequireUppercase = false;
         options.Password.RequireLowercase = false;
@@ -103,21 +113,14 @@ builder.Services.AddAuthentication(options =>
     });
 
 // 2.4 注册业务依赖
-builder.Services.AddMediatR(cfg => 
+builder.Services.AddMediatR(cfg =>
     cfg.RegisterServicesFromAssembly(typeof(riverli.blog.services.identity.Application.Features.Menus.Queries.GetUserMenusQuery).Assembly));
 
 // 将 RiverDbContext (EfRepository 依赖的基类) 转发到 AppDbContext
 builder.Services.AddScoped<RiverLi.Blog.Infrastructure.Shared.Data.RiverDbContext>(
     sp => sp.GetRequiredService<AppDbContext>());
-// 1. 注入具体实现
+// 注入权限检查器实现（共享过滤器与本地过滤器共用）
 builder.Services.AddScoped<IApiPermissionChecker, ApiPermissionChecker>();
-
-// 2. 在添加控制器时，将过滤器打入全局配置
-builder.Services.AddControllers(options =>
-{
-    // 👇 这句话加上，全系统所有 API 立刻进入最高警戒状态！
-    options.Filters.Add<GlobalApiAuthorizeFilter>();
-});
 
 builder.Services.AddScoped(typeof(IRepository<,>), typeof(EfRepository<,>));
 builder.Services.AddScoped<IJwtProvider, JwtProvider>();
@@ -125,7 +128,7 @@ builder.Services.AddScoped<IMenuRepository, MenuRepository>();
 builder.Services.AddScoped<IRoleRepository, RoleRepository>();
 builder.Services.AddMemoryCache();
 
-// 注册全局 API 授权过滤器（替代手动 [RequirePermission]）
+// 注册本地全局 API 授权过滤器（与共享过滤器双重 fail-closed）
 builder.Services.AddScoped<GlobalApiAuthorizationFilter>();
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options =>
 {
@@ -142,8 +145,8 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     // .NET 9 原生路由挂载组件
-    app.MapOpenApi(); 
-    
+    app.MapOpenApi();
+
     // 挂载高颜值的 Scalar UI 皮肤
     app.MapScalarApiReference(options =>
     {

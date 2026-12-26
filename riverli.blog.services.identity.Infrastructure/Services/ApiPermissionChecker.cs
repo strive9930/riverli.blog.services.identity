@@ -1,4 +1,4 @@
-﻿// riverli.blog.services.identity.Infrastructure/Security/ApiPermissionChecker.cs
+// riverli.blog.services.identity.Infrastructure/Security/ApiPermissionChecker.cs
 using Microsoft.EntityFrameworkCore;
 using RiverLi.Blog.Infrastructure.Shared.Security;
 using riverli.blog.services.identity.Domain.Entities;
@@ -6,8 +6,22 @@ using riverli.blog.services.identity.Infrastructure.Data;
 
 namespace riverli.blog.services.identity.Infrastructure.Security
 {
+    /// <summary>
+    /// API 权限检查器（fail-closed）：
+    /// - Admin 角色查库兜底全放行（不依赖 JWT 角色声明）；
+    /// - 已登录引导白名单：自己的 my-menus / my-permissions；
+    /// - 其余接口必须有 ApiResource 记录且角色已授权，无匹配记录一律拒绝；
+    /// - 路由做规范化比对（大小写、前导/尾随斜杠、占位符段 {id}/{id:guid} 统一）。
+    /// 不再凭 ApiResource.IsPublic 放行：匿名端点由过滤器按 [AllowAnonymous] 放行。
+    /// </summary>
     public class ApiPermissionChecker : IApiPermissionChecker
     {
+        private static readonly HashSet<string> AuthenticatedBootstrapRoutes = new(StringComparer.Ordinal)
+        {
+            "GET /api/identity/auth/my-menus",
+            "GET /api/identity/auth/my-permissions"
+        };
+
         private readonly AppDbContext _dbContext;
 
         public ApiPermissionChecker(AppDbContext dbContext)
@@ -17,49 +31,58 @@ namespace riverli.blog.services.identity.Infrastructure.Security
 
         public async Task<bool> IsGrantedAsync(Guid userId, string method, string routeTemplate)
         {
-            // 1. 超管一律放行
-            // 超级管理员默认放行所有权限
+            var normalizedMethod = (method ?? string.Empty).Trim().ToUpperInvariant();
+            var normalizedRoute = NormalizeRoute(routeTemplate);
+            if (normalizedMethod.Length == 0 || normalizedRoute.Length == 0)
+                return false;
+
+            // 1. 已登录引导白名单（调用方过滤器已确认登录态）
+            if (AuthenticatedBootstrapRoutes.Contains($"{normalizedMethod} {normalizedRoute}"))
+                return true;
+
+            // 2. 超管查库兜底放行
             var isAdmin = await _dbContext.UserRoles
                 .Where(ur => ur.UserId == userId)
                 .Join(_dbContext.Set<AppRole>(), ur => ur.RoleId, r => r.Id, (ur, r) => r.Name)
-                .AnyAsync(name => name == "Admin");
-            
+                .AnyAsync(name => name != null && name.ToLower() == "admin");
             if (isAdmin) return true;
 
-            // 2. 核心比对逻辑：用户 -> 角色 -> 角色API关联表 -> API资源表
-            // 判断依据：Method 和 Route 完全一致
-            var hasPermission = await _dbContext.UserRoles
-                .Where(ur => ur.UserId == userId)
-                .Join(_dbContext.Set<Domain.Entities.RoleApi>(), ur => ur.RoleId, ra => ra.RoleId, (ur, ra) => ra.ApiId)
-                .Join(_dbContext.Set<Domain.Entities.ApiResource>(), apiId => apiId, api => api.Id, (apiId, api) => api)
-                .AnyAsync(api => api.Method == method && api.Route == routeTemplate);
+            // 3. 找匹配的 ApiResource（规范化后比对，兼容 {id} 与 {id:guid} 等写法）
+            var candidates = await _dbContext.ApiResources
+                .Where(a => a.Method == normalizedMethod)
+                .Select(a => new { a.Id, a.Route })
+                .ToListAsync();
+            var matchedIds = candidates
+                .Where(a => NormalizeRoute(a.Route) == normalizedRoute)
+                .Select(a => a.Id)
+                .ToList();
 
-            return hasPermission;
-        }
-        /// <summary>
-        /// 全局过滤器调用：通过路由模板 + HTTP 方法匹配 ApiResource，再检查用户权限
-        /// </summary>
-        public async Task<bool> HasApiPermissionAsync(Guid userId, string routePattern, string httpMethod)
-        {
-            // 1. 先找是否有匹配的 ApiResource 记录
-            var apiResource = await _dbContext.ApiResources
-                .FirstOrDefaultAsync(a => a.Route == routePattern && a.Method == httpMethod);
+            // 4. 无匹配记录 → 未纳入权限管理，拒绝（fail-closed）
+            if (matchedIds.Count == 0)
+                return false;
 
-            // 2. 无匹配记录 → 该端点未纳入权限管理，默认放行
-            if (apiResource == null)
-                return true;
-
-            // 3. 公开接口 → 直接放行
-            if (apiResource.IsPublic)
-                return true;
-
-            // 4. 检查用户是否通过角色关联了该 API 资源
-            var hasPermission = await _dbContext.UserRoles
+            // 5. 用户 -> 角色 -> 角色API关联
+            return await _dbContext.UserRoles
                 .Where(ur => ur.UserId == userId)
                 .Join(_dbContext.RoleApis, ur => ur.RoleId, ra => ra.RoleId, (ur, ra) => ra.ApiId)
-                .AnyAsync(apiId => apiId == apiResource.Id);
+                .AnyAsync(apiId => matchedIds.Contains(apiId));
+        }
 
-            return hasPermission;
+        /// <summary>
+        /// 本地全局过滤器调用：与共享过滤器共用同一套 fail-closed 逻辑。
+        /// </summary>
+        public Task<bool> HasApiPermissionAsync(Guid userId, string routePattern, string httpMethod)
+            => IsGrantedAsync(userId, httpMethod, routePattern);
+
+        internal static string NormalizeRoute(string? route)
+        {
+            if (string.IsNullOrWhiteSpace(route))
+                return string.Empty;
+
+            var segments = route.Trim().ToLowerInvariant()
+                .Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .Select(segment => segment.StartsWith("{") && segment.EndsWith("}") ? "{}" : segment);
+            return "/" + string.Join("/", segments);
         }
     }
 }

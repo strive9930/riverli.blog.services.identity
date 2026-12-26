@@ -1,7 +1,6 @@
 // Api/Controllers/UsersController.cs
 using System.ComponentModel;
 using MediatR;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RiverLi.Blog.Infrastructure.Shared.Controllers;
 using riverli.blog.services.identity.Application.DTOs.Users;
@@ -104,12 +103,12 @@ public class UsersController : BaseApiController
             return Fail($"分配角色失败: {ex.Message}");
         }
     }
+
     /// <summary>
     /// 获取指定用户绑定的所有角色 ID (用于前端回显)
     /// </summary>
     [HttpGet("{id:guid}/roles")]
     [Description("查询用户已绑定的角色")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetUserRoles(Guid id)
     {
         try

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using MediatR;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RiverLi.Blog.Infrastructure.Shared.Controllers;
 using riverli.blog.services.identity.Application.DTOs.Roles;
@@ -37,7 +36,6 @@ public class RolesController : BaseApiController
 
     [HttpGet("page")]
     [Description("分页查询角色")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetPage([FromQuery] int pageIndex = 1, [FromQuery] int pageSize = 10, [FromQuery] string? keyword = null)
     {
         try
@@ -101,7 +99,6 @@ public class RolesController : BaseApiController
     /// </summary>
     [HttpGet("{id:guid}/menus")]
     [Description("获取角色菜单权限")]
-    [AllowAnonymous]
     public async Task<IActionResult> GetRoleMenus(Guid id)
     {
         try
