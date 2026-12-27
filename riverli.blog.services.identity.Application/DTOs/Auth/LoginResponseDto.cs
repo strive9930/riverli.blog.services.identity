@@ -11,5 +11,6 @@ public record LoginResponseDto(
     string Token,
     string Username,
     string RealName,
-    IEnumerable<string> Roles
+    IEnumerable<string> Roles,
+    string Avatar = ""
 );

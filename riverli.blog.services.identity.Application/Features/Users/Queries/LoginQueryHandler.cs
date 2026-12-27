@@ -69,7 +69,8 @@ public class LoginQueryHandler : IRequestHandler<LoginQuery, Result<LoginRespons
             Token: token,
             Username: user.UserName!,
             RealName: user.RealName,
-            Roles: roles
-        ));
+            Roles: roles,
+            Avatar: user.Avatar ?? string.Empty
+        )); 
     }
 }
