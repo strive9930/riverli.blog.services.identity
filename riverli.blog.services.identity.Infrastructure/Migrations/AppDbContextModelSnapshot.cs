@@ -211,6 +211,21 @@ namespace riverli.blog.services.identity.Infrastructure.Migrations
                     b.Property<bool>("EmailConfirmed")
                         .HasColumnType("tinyint(1)");
 
+                    b.Property<string>("HeroImageUrl")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasDefaultValue("");
+
+                    b.Property<string>("HeroSubtitle")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasDefaultValue("专注 .NET 微服务与 Vue 3 前端生态，记录全栈开发实践与技术思考");
+
+                    b.Property<string>("HeroTitle")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasDefaultValue("在星辰与代码之间，记录每一次探索");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 

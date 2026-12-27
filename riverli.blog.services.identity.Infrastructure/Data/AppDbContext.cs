@@ -33,6 +33,10 @@ public class AppDbContext  : RiverDbContext//: IdentityDbContext<AppUser, AppRol
         builder.Entity<AppUser>().Property(u => u.AuthorBio).HasDefaultValue("专注 .NET 微服务与 Vue 3 前端生态");
         builder.Entity<AppUser>().Property(u => u.SocialLinksJson)
             .HasDefaultValue("[{\"platform\":\"GitHub\",\"url\":\"https://github.com\"}]");
+        // 首页 Hero 默认文案（原创，非参考站文案）；图片空=前端内置原创图
+        builder.Entity<AppUser>().Property(u => u.HeroTitle).HasDefaultValue("在星辰与代码之间，记录每一次探索");
+        builder.Entity<AppUser>().Property(u => u.HeroSubtitle).HasDefaultValue("专注 .NET 微服务与 Vue 3 前端生态，记录全栈开发实践与技术思考");
+        builder.Entity<AppUser>().Property(u => u.HeroImageUrl).HasDefaultValue("");
         builder.Entity<AppRole>().ToTable("sys_roles");
         builder.Entity<Menu>().ToTable("sys_menus");
         builder.Entity<ApiResource>().ToTable("sys_api_resources");

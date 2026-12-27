@@ -159,7 +159,7 @@ public class AuthController : BaseApiController
     }
 
     /// <summary>
-    /// 更新站点作者公开资料（姓名/头衔/简介/社交链接），仅 Admin。
+    /// 更新站点作者公开资料（姓名/头衔/简介/社交链接/首页 Hero），仅 Admin。
     /// 头像走 my-avatar，正文 Markdown 走 blog 静态页 about，三者后台同屏编辑。
     /// 保存后 author-profile 即返回新值，前台关于页与首页侧边栏同步。
     /// </summary>
@@ -178,12 +178,23 @@ public class AuthController : BaseApiController
         var authorName = (request?.AuthorName ?? string.Empty).Trim();
         var authorTitle = (request?.AuthorTitle ?? string.Empty).Trim();
         var authorBio = (request?.AuthorBio ?? string.Empty).Trim();
+        // Hero 字段可空：旧前端未传（null）时保留现值，避免保存作者资料时误清 Hero；
+        // 新后台始终传值，传空字符串=清空（前端用内置兜底文案/图片）。
+        var heroTitle = request?.HeroTitle?.Trim() ?? user.HeroTitle ?? string.Empty;
+        var heroSubtitle = request?.HeroSubtitle?.Trim() ?? user.HeroSubtitle ?? string.Empty;
+        var heroImageRaw = request?.HeroImageUrl ?? user.HeroImageUrl ?? string.Empty;
         if (authorName.Length == 0 || authorName.Length > 50)
             return Fail("作者姓名必填且不超过 50 字");
         if (authorTitle.Length > 100)
             return Fail("头衔不超过 100 字");
         if (authorBio.Length > 300)
             return Fail("简介不超过 300 字");
+        if (heroTitle.Length > 80)
+            return Fail("Hero 主标题不超过 80 字");
+        if (heroSubtitle.Length > 200)
+            return Fail("Hero 副标题不超过 200 字");
+        if (!TryNormalizeHeroImageUrl(heroImageRaw, out var heroImageUrl, out var heroError))
+            return Fail(heroError);
         if (!TryNormalizeSocialLinks(request?.SocialLinks, out var socialLinksJson, out var error))
             return Fail(error);
 
@@ -191,6 +202,9 @@ public class AuthController : BaseApiController
         user.AuthorTitle = authorTitle;
         user.AuthorBio = authorBio;
         user.SocialLinksJson = socialLinksJson;
+        user.HeroTitle = heroTitle;
+        user.HeroSubtitle = heroSubtitle;
+        user.HeroImageUrl = heroImageUrl;
         var result = await _userManager.UpdateAsync(user);
         if (!result.Succeeded)
             return Fail("作者资料保存失败，请稍后重试");
@@ -233,6 +247,9 @@ public class AuthController : BaseApiController
             authorTitle = user.AuthorTitle ?? string.Empty,
             authorBio = user.AuthorBio ?? string.Empty,
             socialLinks = ParseSocialLinks(user.SocialLinksJson),
+            heroTitle = user.HeroTitle ?? string.Empty,
+            heroSubtitle = user.HeroSubtitle ?? string.Empty,
+            heroImageUrl = user.HeroImageUrl ?? string.Empty,
             roles,
         };
     }
@@ -247,6 +264,9 @@ public class AuthController : BaseApiController
         authorTitle = author?.AuthorTitle ?? string.Empty,
         authorBio = author?.AuthorBio ?? string.Empty,
         socialLinks = ParseSocialLinks(author?.SocialLinksJson),
+        heroTitle = author?.HeroTitle ?? string.Empty,
+        heroSubtitle = author?.HeroSubtitle ?? string.Empty,
+        heroImageUrl = author?.HeroImageUrl ?? string.Empty,
     };
 
     private static List<SocialLinkDto> ParseSocialLinks(string? json)
@@ -309,6 +329,14 @@ public class AuthController : BaseApiController
         return true;
     }
 
+    /// <summary>Hero 背景图校验：复用头像图片 URL 规则（本站 /uploads/ 或 http/https 位图，拒 svg/脚本）。</summary>
+    internal static bool TryNormalizeHeroImageUrl(string? raw, out string url, out string error)
+    {
+        var ok = TryNormalizeAvatarUrl(raw, out url, out error);
+        if (!ok) error = error.Replace("头像", "Hero 图片");
+        return ok;
+    }
+
     /// <summary>
     /// 头像 URL 校验：空=清除；只接受本站 /uploads/ 相对路径或 http/https 绝对地址，
     /// 扩展名限位图图片（不含 svg，防脚本内嵌），拒绝 data:/javascript: 与空白/引号注入。
@@ -353,4 +381,7 @@ public record UpdateAuthorProfileRequest(
     string? AuthorName,
     string? AuthorTitle,
     string? AuthorBio,
-    List<SocialLinkDto>? SocialLinks);
+    List<SocialLinkDto>? SocialLinks,
+    string? HeroTitle = null,
+    string? HeroSubtitle = null,
+    string? HeroImageUrl = null);
