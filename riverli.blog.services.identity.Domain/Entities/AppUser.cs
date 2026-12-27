@@ -19,6 +19,18 @@ public class AppUser : IdentityUser<Guid>, IAggregateRoot, IEntity<Guid>
     /// </summary>
     public string Avatar { get; set; } = string.Empty;
 
+    /// <summary>站点作者展示名（关于页/侧边栏，区别于账号真实姓名 RealName）</summary>
+    public string AuthorName { get; set; } = string.Empty;
+
+    /// <summary>站点作者头衔（如：全栈工程师）</summary>
+    public string AuthorTitle { get; set; } = string.Empty;
+
+    /// <summary>站点作者简介（一句话，侧边栏与关于页头部）</summary>
+    public string AuthorBio { get; set; } = string.Empty;
+
+    /// <summary>站点作者社交链接 JSON：[{"platform":"GitHub","url":"https://..."}]</summary>
+    public string SocialLinksJson { get; set; } = string.Empty;
+
     /// <summary>
     /// 是否启用（true=启用，false=禁用）
     /// </summary>

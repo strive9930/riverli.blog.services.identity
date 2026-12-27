@@ -27,6 +27,12 @@ public class AppDbContext  : RiverDbContext//: IdentityDbContext<AppUser, AppRol
         base.OnModelCreating(builder); // 必须首先调用
 
         builder.Entity<AppUser>().ToTable("sys_users");
+        // 作者公开资料默认值 = 此前前端硬编码值，迁移后存量账号即有值，后台可改
+        builder.Entity<AppUser>().Property(u => u.AuthorName).HasDefaultValue("GuanWen Li");
+        builder.Entity<AppUser>().Property(u => u.AuthorTitle).HasDefaultValue("全栈工程师 / .NET & Vue 技术爱好者");
+        builder.Entity<AppUser>().Property(u => u.AuthorBio).HasDefaultValue("专注 .NET 微服务与 Vue 3 前端生态");
+        builder.Entity<AppUser>().Property(u => u.SocialLinksJson)
+            .HasDefaultValue("[{\"platform\":\"GitHub\",\"url\":\"https://github.com\"}]");
         builder.Entity<AppRole>().ToTable("sys_roles");
         builder.Entity<Menu>().ToTable("sys_menus");
         builder.Entity<ApiResource>().ToTable("sys_api_resources");

@@ -1,6 +1,7 @@
 // Api/Controllers/AuthController.cs
 
 using System.Security.Claims;
+using System.Text.Json;
 using System.ComponentModel;
 using System.Security.Authentication;
 using MediatR;
@@ -107,11 +108,7 @@ public class AuthController : BaseApiController
     public async Task<IActionResult> GetAuthorProfile()
     {
         var author = await FindAuthorAsync();
-        return Success(new
-        {
-            avatar = author?.Avatar ?? string.Empty,
-            authorName = author?.RealName ?? string.Empty,
-        });
+        return Success(ToAuthorProfile(author));
     }
 
     /// <summary>当前登录用户资料（含头像），刷新后前端据此恢复头像显示。</summary>
@@ -161,6 +158,45 @@ public class AuthController : BaseApiController
         return Success(await ToProfileAsync(user));
     }
 
+    /// <summary>
+    /// 更新站点作者公开资料（姓名/头衔/简介/社交链接），仅 Admin。
+    /// 头像走 my-avatar，正文 Markdown 走 blog 静态页 about，三者后台同屏编辑。
+    /// 保存后 author-profile 即返回新值，前台关于页与首页侧边栏同步。
+    /// </summary>
+    [HttpPut("my-author-profile")]
+    [Description("更新站点作者公开资料（仅管理员）")]
+    [Authorize]
+    public async Task<IActionResult> UpdateMyAuthorProfile([FromBody] UpdateAuthorProfileRequest request)
+    {
+        var user = await GetCurrentUserAsync();
+        if (user == null) return Fail("用户不存在或已停用");
+        var roles = await _userManager.GetRolesAsync(user);
+        if (!roles.Any(r => string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase)))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { success = false, message = "仅管理员可编辑作者资料", code = 403 });
+
+        var authorName = (request?.AuthorName ?? string.Empty).Trim();
+        var authorTitle = (request?.AuthorTitle ?? string.Empty).Trim();
+        var authorBio = (request?.AuthorBio ?? string.Empty).Trim();
+        if (authorName.Length == 0 || authorName.Length > 50)
+            return Fail("作者姓名必填且不超过 50 字");
+        if (authorTitle.Length > 100)
+            return Fail("头衔不超过 100 字");
+        if (authorBio.Length > 300)
+            return Fail("简介不超过 300 字");
+        if (!TryNormalizeSocialLinks(request?.SocialLinks, out var socialLinksJson, out var error))
+            return Fail(error);
+
+        user.AuthorName = authorName;
+        user.AuthorTitle = authorTitle;
+        user.AuthorBio = authorBio;
+        user.SocialLinksJson = socialLinksJson;
+        var result = await _userManager.UpdateAsync(user);
+        if (!result.Succeeded)
+            return Fail("作者资料保存失败，请稍后重试");
+        return Success(ToAuthorProfile(user));
+    }
+
     private bool TryGetCurrentUserId(out Guid userId)
     {
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
@@ -193,8 +229,84 @@ public class AuthController : BaseApiController
             username = user.UserName ?? string.Empty,
             realName = user.RealName ?? string.Empty,
             avatar = user.Avatar ?? string.Empty,
+            authorName = user.AuthorName ?? string.Empty,
+            authorTitle = user.AuthorTitle ?? string.Empty,
+            authorBio = user.AuthorBio ?? string.Empty,
+            socialLinks = ParseSocialLinks(user.SocialLinksJson),
             roles,
         };
+    }
+
+    /// <summary>作者公开资料投影：姓名为空时回退 RealName，社交链接解析失败回退空数组。</summary>
+    private static object ToAuthorProfile(AppUser? author) => new
+    {
+        avatar = author?.Avatar ?? string.Empty,
+        authorName = !string.IsNullOrWhiteSpace(author?.AuthorName)
+            ? author!.AuthorName
+            : author?.RealName ?? string.Empty,
+        authorTitle = author?.AuthorTitle ?? string.Empty,
+        authorBio = author?.AuthorBio ?? string.Empty,
+        socialLinks = ParseSocialLinks(author?.SocialLinksJson),
+    };
+
+    private static List<SocialLinkDto> ParseSocialLinks(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new List<SocialLinkDto>();
+        try
+        {
+            var links = JsonSerializer.Deserialize<List<SocialLinkDto>>(json,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            return (links ?? new List<SocialLinkDto>())
+                .Where(l => !string.IsNullOrWhiteSpace(l.Platform) && !string.IsNullOrWhiteSpace(l.Url))
+                .Select(l => new SocialLinkDto(l.Platform.Trim(), l.Url.Trim()))
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return new List<SocialLinkDto>();
+        }
+    }
+
+    /// <summary>社交链接校验：最多 10 条，平台必填，URL 仅 http/https/mailto，拒绝 javascript: 等。</summary>
+    internal static bool TryNormalizeSocialLinks(
+        List<SocialLinkDto>? links, out string json, out string error)
+    {
+        json = "[]";
+        error = string.Empty;
+        var list = links ?? new List<SocialLinkDto>();
+        if (list.Count > 10)
+        {
+            error = "社交链接最多 10 条";
+            return false;
+        }
+        var normalized = new List<SocialLinkDto>();
+        foreach (var link in list)
+        {
+            var platform = (link?.Platform ?? string.Empty).Trim();
+            var url = (link?.Url ?? string.Empty).Trim();
+            if (platform.Length == 0 && url.Length == 0) continue;
+            if (platform.Length == 0 || platform.Length > 30)
+            {
+                error = "社交链接平台名必填且不超过 30 字";
+                return false;
+            }
+            var isWeb = Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+            var isMail = url.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
+                && url.Length > "mailto:".Length && url.Contains('@')
+                && !url.Any(char.IsWhiteSpace);
+            if (url.Length > 500 || url.Any(char.IsWhiteSpace)
+                || url.IndexOfAny(new[] { '"', '\'', '<', '>', '\\' }) >= 0
+                || (!isWeb && !isMail))
+            {
+                error = $"社交链接「{platform}」地址不合法，须为 http/https 或 mailto: 地址";
+                return false;
+            }
+            normalized.Add(new SocialLinkDto(platform, url));
+        }
+        json = JsonSerializer.Serialize(normalized,
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        return true;
     }
 
     /// <summary>
@@ -234,3 +346,11 @@ public class AuthController : BaseApiController
 }
 
 public record UpdateAvatarRequest(string? Avatar);
+
+public record SocialLinkDto(string Platform, string Url);
+
+public record UpdateAuthorProfileRequest(
+    string? AuthorName,
+    string? AuthorTitle,
+    string? AuthorBio,
+    List<SocialLinkDto>? SocialLinks);

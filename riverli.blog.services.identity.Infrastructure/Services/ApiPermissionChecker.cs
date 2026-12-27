@@ -23,7 +23,9 @@ namespace riverli.blog.services.identity.Infrastructure.Security
             // 个人资料/头像：任何已登录用户只能读写自己的（控制器内按 JWT 用户 id 取数）
             "GET /api/identity/auth/my-profile",
             "PUT /api/identity/auth/my-avatar",
-            "DELETE /api/identity/auth/my-avatar"
+            "DELETE /api/identity/auth/my-avatar",
+            // 作者公开资料：控制器内再校验 Admin 角色，普通用户 403
+            "PUT /api/identity/auth/my-author-profile"
         };
 
         private readonly AppDbContext _dbContext;

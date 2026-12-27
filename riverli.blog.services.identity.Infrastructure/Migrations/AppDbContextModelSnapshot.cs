@@ -184,6 +184,21 @@ namespace riverli.blog.services.identity.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("AuthorBio")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasDefaultValue("专注 .NET 微服务与 Vue 3 前端生态");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasDefaultValue("GuanWen Li");
+
+                    b.Property<string>("AuthorTitle")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasDefaultValue("全栈工程师 / .NET & Vue 技术爱好者");
+
                     b.Property<string>("ConcurrencyStamp")
                         .HasColumnType("longtext");
 
@@ -226,6 +241,11 @@ namespace riverli.blog.services.identity.Infrastructure.Migrations
 
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("longtext");
+
+                    b.Property<string>("SocialLinksJson")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasDefaultValue("[{\"platform\":\"GitHub\",\"url\":\"https://github.com\"}]");
 
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("tinyint(1)");
