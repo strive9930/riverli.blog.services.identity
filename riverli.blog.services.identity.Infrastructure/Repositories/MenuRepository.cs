@@ -40,6 +40,23 @@ public class MenuRepository : IMenuRepository
     /// <returns></returns>
     public async Task<List<string>> GetUserPermissionsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
+        // Admin 在 ApiPermissionChecker 中查库隐式全放行，角色本身通常没有 RoleApis 显式授权行，
+        // 若只走下面的关联查询，my-permissions 与 JWT perm 对 Admin 会返回空，
+        // 与实际授权执行不一致，前端按钮级权限也会误判。
+        // 因此 Admin 直接返回权限表（ApiResources）全量 Method:Route，与隐式放行口径对齐；
+        // 普通用户路径不变。判定口径与 ApiPermissionChecker 一致：角色名大小写不敏感等于 admin。
+        var isAdmin = await _context.UserRoles
+            .Where(ur => ur.UserId == userId)
+            .Join(_context.Set<AppRole>(), ur => ur.RoleId, r => r.Id, (ur, r) => r.Name)
+            .AnyAsync(name => name != null && name.ToLower() == "admin", cancellationToken);
+        if (isAdmin)
+        {
+            var all = await _context.ApiResources
+                .Select(a => a.Method + ":" + a.Route)
+                .ToListAsync(cancellationToken);
+            return all.Distinct().OrderBy(p => p).ToList();
+        }
+
         var permissions = await (from ur in _context.UserRoles
                 where ur.UserId == userId
                 join ra in _context.RoleApis on ur.RoleId equals ra.RoleId
